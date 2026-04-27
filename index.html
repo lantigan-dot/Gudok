@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SecureChat Web Client</title>
+  <style>
+    :root{
+      --bg:#0f172a;--panel:#111827;--panel-2:#1f2937;--line:#334155;
+      --text:#e5e7eb;--muted:#94a3b8;--accent:#3b82f6;--accent-2:#2563eb;
+      --ok:#10b981;--danger:#ef4444;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;font-family:Inter,system-ui,Arial,sans-serif;
+      background:linear-gradient(180deg,#0b1020,#111827);
+      color:var(--text);height:100vh;display:flex;
+      align-items:center;justify-content:center;
+    }
+    .app{
+      width:min(1100px,96vw);height:min(780px,94vh);
+      display:grid;grid-template-columns:320px 1fr;
+      background:rgba(17,24,39,.95);border:1px solid #243041;
+      border-radius:18px;overflow:hidden;
+      box-shadow:0 20px 70px rgba(0,0,0,.35);
+    }
+    .sidebar{border-right:1px solid var(--line);background:#0f172a;display:flex;flex-direction:column;}
+    .main{display:flex;flex-direction:column;min-width:0;}
+    .topbar{
+      padding:14px 16px;border-bottom:1px solid var(--line);
+      display:flex;gap:10px;align-items:center;justify-content:space-between;
+      background:rgba(17,24,39,.85);backdrop-filter:blur(10px);
+    }
+    .brand{font-weight:700}
+    .status{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px;}
+    .dot{width:10px;height:10px;border-radius:50%;background:#64748b;}
+    .dot.online{background:var(--ok)}.dot.offline{background:var(--danger)}
+    .section{padding:14px 16px;border-bottom:1px solid rgba(51,65,85,.6);}
+    label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;}
+    input,textarea,button{
+      width:100%;border:1px solid #334155;background:#0b1220;
+      color:var(--text);border-radius:10px;padding:10px 12px;font-size:14px;
+    }
+    textarea{resize:none}
+    input:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(59,130,246,.15);}
+    button{background:var(--accent);border:none;cursor:pointer;font-weight:600;}
+    button:hover{background:var(--accent-2)}
+    button.secondary{background:#1e293b;border:1px solid #334155;}
+    .row{display:flex;gap:8px;}.row>*{flex:1}
+    .chat-list{overflow:auto;padding:8px;display:flex;flex-direction:column;gap:8px;}
+    .chat-item{padding:12px;border:1px solid #243041;border-radius:12px;background:#111827;cursor:pointer;}
+    .chat-item.active{border-color:#3b82f6;background:#172033;}
+    .chat-item .name{font-weight:600;margin-bottom:4px;}
+    .chat-item .last{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .messages{
+      flex:1;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:12px;
+      background:radial-gradient(circle at top right,rgba(59,130,246,.09),transparent 25%),
+        linear-gradient(180deg,rgba(15,23,42,.4),rgba(15,23,42,.1));
+    }
+    .msg{max-width:min(72%,680px);padding:10px 12px;border-radius:14px;line-height:1.4;word-break:break-word;border:1px solid #2a3648;}
+    .msg.me{align-self:flex-end;background:#1d4ed8;border-color:#2563eb;}
+    .msg.other{align-self:flex-start;background:#111827;}
+    .meta{margin-top:6px;font-size:11px;color:#cbd5e1;opacity:.8;}
+    .composer{padding:14px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:flex-end;background:rgba(17,24,39,.92);}
+    .composer textarea{min-height:48px;max-height:140px;}
+    .empty{margin:auto;text-align:center;color:var(--muted);max-width:420px;line-height:1.6;}
+    .small{font-size:12px;color:var(--muted)}
+    .pill{display:inline-block;font-size:11px;color:#bfdbfe;border:1px solid rgba(96,165,250,.35);background:rgba(30,64,175,.2);padding:4px 8px;border-radius:999px;margin-top:8px;}
+    @media(max-width:860px){.app{grid-template-columns:1fr}.sidebar{display:none}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="topbar">
+      <div class="brand">SecureChat Client</div>
+      <div class="status"><span id="wsDot" class="dot offline"></span><span id="wsState">offline</span></div>
+    </div>
+    <div class="section">
+      <label>WebSocket URL</label>
+      <input id="wsUrl" value="ws://localhost:8080" />
+      <div class="small" style="margin-top:8px;">Пример: ws://localhost:8080</div>
+    </div>
+    <div class="section">
+      <label>Ваше имя</label>
+      <input id="username" placeholder="например, alex" />
+      <div class="row" style="margin-top:8px;">
+        <button id="connectBtn">Подключиться</button>
+        <button id="disconnectBtn" class="secondary">Отключить</button>
+      </div>
+    </div>
+    <div class="section">
+      <label>Кому писать (username / room)</label>
+      <input id="peer" placeholder="username получателя или room" />
+    </div>
+    <div class="section">
+      <label>Ключ шифрования</label>
+      <input id="secret" type="password" placeholder="общий секретный пароль" />
+      <div class="row" style="margin-top:8px;">
+        <button id="genSecretBtn" class="secondary">Сгенерировать</button>
+        <button id="copySecretBtn" class="secondary">Копировать</button>
+      </div>
+      <div class="pill">AES-256-GCM · Web Crypto API</div>
+    </div>
+    <div class="topbar" style="border-top:1px solid var(--line);border-bottom:none;">
+      <div class="brand" style="font-size:14px;">Диалоги</div>
+      <button id="clearBtn" class="secondary" style="width:auto;padding:8px 10px;">Очистить</button>
+    </div>
+    <div id="chatList" class="chat-list"></div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <div id="chatTitle" class="brand">Нет активного чата</div>
+        <div class="small">Single-file HTML WebSocket Client · E2EE AES-GCM</div>
+      </div>
+      <div class="status"><span class="dot online"></span><span id="meLabel">не авторизован</span></div>
+    </div>
+    <div id="messages" class="messages">
+      <div class="empty">
+        Подключись к серверу, укажи имя и собеседника.<br/>
+        Сообщения шифруются в браузере перед отправкой, если задан ключ.
+      </div>
+    </div>
+    <div class="composer">
+      <textarea id="messageInput" placeholder="Введите сообщение... (Enter — отправить, Shift+Enter — новая строка)"></textarea>
+      <div style="width:180px;display:flex;flex-direction:column;gap:8px;">
+        <button id="sendBtn">🔐 Отправить</button>
+        <button id="sendRawBtn" class="secondary">Без шифрования</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  const state = { socket:null, connected:false, username:'', activeChat:'', chats:{} };
+
+  const $ = id => document.getElementById(id);
+  const els = {
+    wsUrl:$('wsUrl'), username:$('username'), peer:$('peer'), secret:$('secret'),
+    connectBtn:$('connectBtn'), disconnectBtn:$('disconnectBtn'),
+    sendBtn:$('sendBtn'), sendRawBtn:$('sendRawBtn'),
+    genSecretBtn:$('genSecretBtn'), copySecretBtn:$('copySecretBtn'),
+    clearBtn:$('clearBtn'), messages:$('messages'), messageInput:$('messageInput'),
+    chatList:$('chatList'), chatTitle:$('chatTitle'),
+    wsState:$('wsState'), wsDot:$('wsDot'), meLabel:$('meLabel'),
+  };
+
+  const save = () => localStorage.setItem('sc_cfg', JSON.stringify({
+    wsUrl:els.wsUrl.value, username:els.username.value,
+    peer:els.peer.value, secret:els.secret.value,
+    chats:state.chats, activeChat:state.activeChat
+  }));
+
+  const load = () => {
+    try {
+      const r = JSON.parse(localStorage.getItem('sc_cfg')||'{}');
+      if(r.wsUrl) els.wsUrl.value=r.wsUrl;
+      if(r.username) els.username.value=r.username;
+      if(r.peer) els.peer.value=r.peer;
+      if(r.secret) els.secret.value=r.secret;
+      if(r.chats) state.chats=r.chats;
+      if(r.activeChat) state.activeChat=r.activeChat;
+    } catch{}
+    renderList(); renderMsgs();
+  };
+
+  const setStatus = on => {
+    state.connected=on;
+    els.wsState.textContent=on?'online':'offline';
+    els.wsDot.className='dot '+(on?'online':'offline');
+  };
+
+  const esc = s => (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+
+  const ensureChat = id => { if(!state.chats[id]) state.chats[id]=[]; };
+
+  const addMsg = (chatId, msg) => {
+    ensureChat(chatId);
+    state.chats[chatId].push(msg);
+    if(!state.activeChat) state.activeChat=chatId;
+    save(); renderList(); renderMsgs();
+  };
+
+  const renderList = () => {
+    const ids = Object.keys(state.chats);
+    if(!ids.length){ els.chatList.innerHTML='<div class="small" style="padding:12px">Диалогов пока нет</div>'; return; }
+    ids.sort((a,b)=>{
+      const la=state.chats[a][state.chats[a].length-1]?.ts||0;
+      const lb=state.chats[b][state.chats[b].length-1]?.ts||0;
+      return lb-la;
+    });
+    els.chatList.innerHTML='';
+    for(const id of ids){
+      const last=state.chats[id][state.chats[id].length-1];
+      const div=document.createElement('div');
+      div.className='chat-item'+(id===state.activeChat?' active':'');
+      div.innerHTML=`<div class="name">${esc(id)}</div><div class="last">${esc(last?.text||'[зашифровано]')}</div>`;
+      div.onclick=()=>{ state.activeChat=id; els.peer.value=id; save(); renderList(); renderMsgs(); };
+      els.chatList.appendChild(div);
+    }
+  };
+
+  const renderMsgs = () => {
+    const chatId=state.activeChat||els.peer.value.trim();
+    els.chatTitle.textContent=chatId?`Чат: ${chatId}`:'Нет активного чата';
+    if(!chatId||!state.chats[chatId]?.length){
+      els.messages.innerHTML='<div class="empty">Здесь появятся сообщения.</div>'; return;
+    }
+    els.messages.innerHTML='';
+    for(const m of state.chats[chatId]){
+      const div=document.createElement('div');
+      div.className='msg '+(m.from===state.username?'me':'other');
+      div.innerHTML=`<div>${esc(m.text)}</div><div class="meta">${esc(m.from)} · ${new Date(m.ts).toLocaleString()}</div>`;
+      els.messages.appendChild(div);
+    }
+    els.messages.scrollTop=els.messages.scrollHeight;
+  };
+
+  /* ── Crypto ── */
+  const enc = new TextEncoder(), dec = new TextDecoder();
+
+  const deriveKey = async pwd => {
+    const base = await crypto.subtle.importKey('raw', enc.encode(pwd),'PBKDF2',false,['deriveKey']);
+    return crypto.subtle.deriveKey(
+      {name:'PBKDF2',salt:enc.encode('securechat-v1-salt'),iterations:100000,hash:'SHA-256'},
+      base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']
+    );
+  };
+
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const unb64 = s => { const b=atob(s); return Uint8Array.from(b,c=>c.charCodeAt(0)).buffer; };
+
+  const encrypt = async (plain, pwd) => {
+    const key=await deriveKey(pwd);
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(plain));
+    return {alg:'AES-GCM',iv:b64(iv),data:b64(data)};
+  };
+
+  const decrypt = async (payload, pwd) => {
+    const key=await deriveKey(pwd);
+    const plain=await crypto.subtle.decrypt(
+      {name:'AES-GCM',iv:new Uint8Array(unb64(payload.iv))},
+      key, unb64(payload.data)
+    );
+    return dec.decode(plain);
+  };
+
+  /* ── WebSocket ── */
+  const connect = () => {
+    const url=els.wsUrl.value.trim(), user=els.username.value.trim();
+    if(!url||!user){ alert('Укажи WebSocket URL и имя'); return; }
+    state.username=user; els.meLabel.textContent=user;
+    if(state.socket) try{ state.socket.close(); }catch{}
+
+    const ws=new WebSocket(url);
+    state.socket=ws;
+
+    ws.onopen=()=>{
+      setStatus(true);
+      ws.send(JSON.stringify({type:'auth',username:user}));
+      save();
+    };
+
+    ws.onmessage=async e=>{
+      try{
+        const msg=JSON.parse(e.data);
+        if(msg.type==='system'){
+          addMsg(msg.chat||'system',{from:'system',text:msg.text||'event',ts:Date.now()}); return;
+        }
+        if(msg.type==='message'){
+          const chatId=msg.from===state.username?(msg.to||'common'):(msg.from||'common');
+          let text=msg.text||'';
+          if(msg.encrypted&&msg.payload){
+            const pwd=els.secret.value.trim();
+            text=pwd ? await decrypt(msg.payload,pwd).catch(()=>'[не удалось расшифровать]')
+                     : '[зашифровано — ключ не задан]';
+          }
+          addMsg(chatId,{from:msg.from||'?',text,ts:msg.ts||Date.now()});
+        }
+      }catch{
+        addMsg('system',{from:'system',text:String(e.data),ts:Date.now()});
+      }
+    };
+
+    ws.onerror=()=>setStatus(false);
+    ws.onclose=()=>setStatus(false);
+  };
+
+  const sendMsg = async (useEnc=true) => {
+    const text=els.messageInput.value.trim(), to=els.peer.value.trim();
+    if(!state.socket||state.socket.readyState!==WebSocket.OPEN){ alert('Нет соединения'); return; }
+    if(!to){ alert('Укажи получателя'); return; }
+    if(!text) return;
+
+    const pkt={type:'message',from:state.username,to,ts:Date.now()};
+    if(useEnc){
+      const pwd=els.secret.value.trim();
+      if(!pwd){ alert('Укажи ключ шифрования'); return; }
+      pkt.encrypted=true;
+      pkt.payload=await encrypt(text,pwd);
+    }else{
+      pkt.encrypted=false; pkt.text=text;
+    }
+
+    state.socket.send(JSON.stringify(pkt));
+    addMsg(to,{from:state.username,text,ts:pkt.ts});
+    state.activeChat=to;
+    els.messageInput.value='';
+    save(); renderList(); renderMsgs();
+  };
+
+  /* ── Events ── */
+  els.connectBtn.onclick=connect;
+  els.disconnectBtn.onclick=()=>{ if(state.socket) state.socket.close(); setStatus(false); };
+  els.sendBtn.onclick=()=>sendMsg(true);
+  els.sendRawBtn.onclick=()=>sendMsg(false);
+  els.clearBtn.onclick=()=>{
+    if(confirm('Удалить локальную историю чатов?')){
+      state.chats={}; state.activeChat=''; save(); renderList(); renderMsgs();
+    }
+  };
+  els.genSecretBtn.onclick=()=>{
+    els.secret.value=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
+    save();
+  };
+  els.copySecretBtn.onclick=()=>navigator.clipboard.writeText(els.secret.value).catch(()=>{});
+  els.messageInput.addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); sendMsg(true); }
+  });
+  [els.wsUrl,els.username,els.peer,els.secret].forEach(el=>{
+    ['input','change'].forEach(ev=>el.addEventListener(ev,save));
+  });
+
+  load();
+</script>
+</body>
+</html>
